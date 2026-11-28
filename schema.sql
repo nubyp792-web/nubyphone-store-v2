@@ -1,0 +1,11 @@
+create table public.staff(user_id uuid primary key references auth.users(id) on delete cascade);
+create table public.products(id uuid primary key default gen_random_uuid(),name text not null,brand text not null,price numeric check(price>=0),down numeric check(down>=0),installment text,image_url text,description_th text,description_my text,gift_th text,gift_my text,available boolean not null default true);
+alter table public.staff enable row level security;
+alter table public.products enable row level security;
+create policy staff_self on public.staff for select to authenticated using(user_id=auth.uid());
+create policy public_catalog on public.products for select to anon,authenticated using(true);
+create policy staff_write on public.products for all to authenticated using(exists(select 1 from public.staff where user_id=auth.uid())) with check(exists(select 1 from public.staff where user_id=auth.uid()));
+grant select on public.products to anon,authenticated;
+grant insert,update,delete on public.products to authenticated;
+grant select on public.staff to authenticated;
+revoke insert,update,delete on public.staff from anon,authenticated;
