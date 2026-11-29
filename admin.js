@@ -1,1 +1,187 @@
-const $=id=>document.getElementById(id),c=CONFIG;const fields={name:'ชื่อรุ่น',brand:'ยี่ห้อ',price:'ราคาสด',down:'เงินดาวน์',installment:'ตารางผ่อน (ข้อความ)',image_url:'URL รูปภาพ HTTPS',description_th:'รายละเอียดไทย',description_my:'รายละเอียดพม่า',gift_th:'ของแถมไทย',gift_my:'ของแถมพม่า'};let rows=[],id=null;for(let [k,v] of Object.entries(fields)){let l=document.createElement('label');l.textContent=v;let i=document.createElement('input');i.id=k;if(['price','down'].includes(k)){i.type='number';i.min=0;i.step='0.01'}if(['name','brand'].includes(k))i.required=true;l.append(i);$('fields').append(l)}const msg=s=>$('msg').textContent=s;if(!c.url||!c.key){msg('กรุณาตั้งค่า Supabase ใน config.js');$('signin').disabled=true}else{const db=supabase.createClient(c.url,c.key);async function load(){let {data,error}=await db.from('products').select('*').order('name');if(error)return msg(error.message);rows=data;$('items').replaceChildren(new Option('เลือกสินค้า',''));rows.forEach(p=>$('items').add(new Option(p.name,p.id)))}function edit(p={}){id=p.id||null;for(let k of Object.keys(fields))$(k).value=p[k]??'';$('available').value=String(p.available??true)}$('items').onchange=()=>edit(rows.find(p=>p.id===$('items').value));$('new').onclick=()=>{edit();$('items').value=''};async function session(){let {data:{session}}=await db.auth.getSession();let allowed=false;if(session){let {data}=await db.from('staff').select('user_id').eq('user_id',session.user.id).maybeSingle();allowed=!!data} $('login').hidden=allowed;$('panel').hidden=!allowed;if(allowed)load();else if(session){msg('บัญชีนี้ไม่มีสิทธิ์');await db.auth.signOut()}}$('signin').onclick=async()=>{let {error}=await db.auth.signInWithPassword({email:$('email').value,password:$('password').value});if(error)msg(error.message);else session()};$('logout').onclick=async()=>{await db.auth.signOut();session()};$('form').onsubmit=async e=>{e.preventDefault();let p={};for(let k of Object.keys(fields))p[k]=['price','down'].includes(k)?($(k).value===''?null:Number($(k).value)):$(k).value;p.available=$('available').value==='true';let {error}=id?await db.from('products').update(p).eq('id',id):await db.from('products').insert(p);msg(error?error.message:'บันทึกแล้ว');if(!error){edit();load()}};$('del').onclick=async()=>{if(!id||!confirm('ยืนยันลบสินค้า?'))return;let {error}=await db.from('products').delete().eq('id',id);msg(error?error.message:'ลบแล้ว');if(!error){edit();load()}};session()}
+const $ = id => document.getElementById(id);
+const msg = s => $('msg').textContent = s;
+const c = window.CONFIG;
+
+const fields = {
+  name: 'ชื่อรุ่น',
+  brand: 'ยี่ห้อ',
+  price: 'ราคาสด',
+  down: 'เงินดาวน์',
+  installment: 'ตารางผ่อน',
+  image_url: 'URL รูปภาพ HTTPS',
+  description_th: 'รายละเอียดไทย',
+  description_my: 'รายละเอียดพม่า',
+  gift_th: 'ของแถมไทย',
+  gift_my: 'ของแถมพม่า'
+};
+
+let db, rows = [], id = null;
+
+async function load() {
+  const { data, error } = await db
+    .from('products').select('*').order('name');
+  if (error) throw error;
+  rows = data || [];
+  $('items').replaceChildren(new Option('เลือกสินค้า', ''));
+  rows.forEach(p => $('items').add(new Option(p.name, p.id)));
+}
+
+function edit(p = {}) {
+  id = p.id || null;
+  for (const k of Object.keys(fields)) {
+    $(k).value = p[k] ?? '';
+  }
+  $('available').value = String(p.available ?? true);
+}
+
+async function session() {
+  $('login').hidden = false;
+  $('panel').hidden = true;
+
+  const { data, error } = await db.auth.getSession();
+  if (error) throw error;
+  if (!data.session) return;
+
+  const { data: staff, error: staffError } = await db
+    .from('staff')
+    .select('user_id')
+    .eq('user_id', data.session.user.id)
+    .maybeSingle();
+
+  if (staffError) {
+    await db.auth.signOut();
+    throw new Error('ตรวจสอบสิทธิ์ไม่ได้: ' + staffError.message);
+  }
+
+  if (!staff) {
+    await db.auth.signOut();
+    throw new Error('บัญชีนี้ไม่มีสิทธิ์จัดการสินค้า');
+  }
+
+  $('login').hidden = true;
+  $('panel').hidden = false;
+  msg('เข้าสู่ระบบสำเร็จ');
+  await load();
+}
+
+async function safe(fn) {
+  try {
+    await fn();
+  } catch (e) {
+    msg('ข้อผิดพลาด: ' + (e.message || String(e)));
+  }
+}
+
+safe(async () => {
+  if (!c || !c.url || !c.key) {
+    throw new Error('config.js ไม่ถูกต้อง');
+  }
+
+  if (!window.supabase) {
+    throw new Error('โหลด Supabase ไม่สำเร็จ');
+  }
+
+  db = window.supabase.createClient(c.url, c.key);
+
+  for (const [k, v] of Object.entries(fields)) {
+    const l = document.createElement('label');
+    l.textContent = v;
+    const i = document.createElement('input');
+    i.id = k;
+
+    if (['price', 'down'].includes(k)) {
+      i.type = 'number';
+      i.min = 0;
+      i.step = '0.01';
+    }
+
+    if (['name', 'brand'].includes(k)) {
+      i.required = true;
+    }
+
+    l.append(i);
+    $('fields').append(l);
+  }
+
+  $('signin').onclick = async () => {
+    const email = $('email').value.trim();
+    const password = $('password').value;
+
+    if (!email || !password) {
+      return msg('กรุณากรอกอีเมลและรหัสผ่าน');
+    }
+
+    $('signin').disabled = true;
+    msg('กำลังเข้าสู่ระบบ...');
+
+    try {
+      const { error } = await db.auth.signInWithPassword({
+        email, password
+      });
+
+      if (error) throw error;
+      $('password').value = '';
+      await session();
+    } catch (e) {
+      msg('เข้าสู่ระบบไม่สำเร็จ: ' + e.message);
+    } finally {
+      $('signin').disabled = false;
+    }
+  };
+
+  $('logout').onclick = () => safe(async () => {
+    const { error } = await db.auth.signOut();
+    if (error) throw error;
+    edit();
+    await session();
+    msg('ออกจากระบบแล้ว');
+  });
+
+  $('items').onchange = () => {
+    edit(rows.find(p => String(p.id) === $('items').value));
+  };
+
+  $('new').onclick = () => {
+    edit();
+    $('items').value = '';
+  };
+
+  $('form').onsubmit = e => {
+    e.preventDefault();
+
+    safe(async () => {
+      const p = {};
+
+      for (const k of Object.keys(fields)) {
+        p[k] = ['price', 'down'].includes(k)
+          ? ($(k).value === '' ? null : Number($(k).value))
+          : $(k).value;
+      }
+
+      p.available = $('available').value === 'true';
+
+      const { error } = id
+        ? await db.from('products').update(p).eq('id', id)
+        : await db.from('products').insert(p);
+
+      if (error) throw error;
+      edit();
+      await load();
+      msg('บันทึกสินค้าเรียบร้อย');
+    });
+  };
+
+  $('del').onclick = () => safe(async () => {
+    if (!id || !confirm('ยืนยันลบสินค้า?')) return;
+
+    const { error } = await db
+      .from('products').delete().eq('id', id);
+
+    if (error) throw error;
+    edit();
+    await load();
+    msg('ลบสินค้าเรียบร้อย');
+  });
+
+  await session();
+});
